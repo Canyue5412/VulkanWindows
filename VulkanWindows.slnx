@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="VulkanWindows.vcxproj" />
+  <Project Path="VulkanWindows.vcxproj" Id="c344a0d6-96e6-40a3-8a95-09ac3446d317" />
 </Solution>
