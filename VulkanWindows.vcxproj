@@ -139,6 +139,10 @@
   <ItemGroup>
     <ClInclude Include="VulkanApplication.h" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="shaders\shader.frag\shader.frag" />
+    <None Include="shaders\shader.vert\shader.vert" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

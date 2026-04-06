@@ -27,4 +27,12 @@
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <None Include="shaders\shader.frag\shader.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\shader.vert\shader.vert">
+      <Filter>资源文件</Filter>
+    </None>
+  </ItemGroup>
 </Project>
