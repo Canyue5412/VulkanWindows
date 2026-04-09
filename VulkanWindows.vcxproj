@@ -105,7 +105,7 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <AdditionalIncludeDirectories>D:\VulkanSDK\1.4.341.1\Include;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\GLFW;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\glm;D:\Tools\vcpkg\vcpkg\packages\glfw3_x64-windows\include;D:\Tools\vcpkg\vcpkg\packages\glm_x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>D:\Programming Software\stb;D:\VulkanSDK\1.4.341.1\Include;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\GLFW;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\glm;D:\Tools\vcpkg\vcpkg\packages\glfw3_x64-windows\include;D:\Tools\vcpkg\vcpkg\packages\glm_x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -123,7 +123,7 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <AdditionalIncludeDirectories>D:\VulkanSDK\1.4.341.1\Include;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\GLFW;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\glm;D:\Tools\vcpkg\vcpkg\packages\glfw3_x64-windows\include;D:\Tools\vcpkg\vcpkg\packages\glm_x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>D:\Programming Software\stb;D:\VulkanSDK\1.4.341.1\Include;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\GLFW;D:\Tools\vcpkg\vcpkg\installed\x64-windows\include\glm;D:\Tools\vcpkg\vcpkg\packages\glfw3_x64-windows\include;D:\Tools\vcpkg\vcpkg\packages\glm_x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -137,11 +137,17 @@
     <ClCompile Include="VulkanApplication.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="resource.h" />
+    <ClInclude Include="UniformBufferObject.h" />
+    <ClInclude Include="vertex.h" />
     <ClInclude Include="VulkanApplication.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="shaders\shader.frag\shader.frag" />
     <None Include="shaders\shader.vert\shader.vert" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="VulkanWindows.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
