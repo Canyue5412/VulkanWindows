@@ -76,6 +76,9 @@ StyleCopReport.xml
 *.ilk
 *.meta
 *.obj
+# Keep Wavefront .obj 3D model assets under models/
+!models/
+!models/**/*.obj
 *.iobj
 *.pch
 *.pdb
@@ -361,3 +364,11 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# IDE & editor settings
+.vscode/
+.idea/
+
+# CMake build directories
+build/
+cmake-build-*/
