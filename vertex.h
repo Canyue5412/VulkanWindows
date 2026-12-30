@@ -1,8 +1,17 @@
 #pragma once
 
-#include "VulkanApplication.h"
+#include <vulkan/vulkan.h>
+#ifndef GLM_FORCE_DEPTH_ZERO_TO_ONE
+#define GLM_FORCE_DEPTH_ZERO_TO_ONE
+#endif
+#include <glm/glm.hpp>
+#ifndef GLM_ENABLE_EXPERIMENTAL
 #define GLM_ENABLE_EXPERIMENTAL
+#endif
 #include <glm/gtx/hash.hpp>
+#include <array>
+#include <cstddef>
+#include <functional>
 
 struct Vertex {
     glm::vec3 pos;

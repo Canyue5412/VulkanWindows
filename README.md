@@ -70,6 +70,8 @@ VulkanWindows/
 ├── VulkanApplication.h / .cpp       # Vulkan 生命周期、资源管理与渲染循环主体
 ├── vertex.h                         # Vertex 定义、管线顶点描述与 std::hash 特化
 ├── UniformBufferObject.h            # MVP 矩阵 UBO（alignas(16) 对齐）
+├── CMakeLists.txt                   # CMake 构建配置（自动集成 Vulkan::glslc 与 vcpkg 依赖）
+├── vcpkg.json                       # vcpkg Manifest 模式依赖清单（glfw3/glm/stb/tinyobjloader）
 ├── VulkanWindows.slnx               # Visual Studio 解决方案文件
 ├── VulkanWindows.vcxproj            # Visual Studio 工程配置（引用 VULKAN_SDK 与 VCPKG_ROOT）
 ├── VulkanWindows.vcxproj.filters    # VS 解决方案资源管理器分组
@@ -106,7 +108,23 @@ vcpkg install glfw3 glm stb tinyobjloader --triplet x64-windows
 
 > **模型资源说明**：程序启动时默认加载 `models/viking_room.obj` 与 `textures/viking_room.png`。由于历史 `.gitignore` 的 `*.obj` 规则，`models/viking_room.obj` 未随仓库提交（现已通过 `!models/**/*.obj` 放行）。运行前请将 [Vulkan Tutorial - Viking Room](https://vulkan-tutorial.com/Loading_models) 的 `viking_room.obj` 放置于项目根目录下的 `models/viking_room.obj`。
 
-### Visual Studio 编译与运行
+### 编译与运行
+
+#### 方式一：CMake + vcpkg Manifest 模式（推荐，零手工路径配置）
+
+无需全局安装依赖，借助 Visual Studio 自带或独立安装的 `vcpkg` 工具链即可自动拉取并隔离构建 `glfw3` / `glm` / `stb` / `tinyobjloader`，并自动调用 `Vulkan::glslc` 编译着色器：
+
+```powershell
+# 配置（以 Visual Studio 2026 自带 vcpkg 工具链为例，VS 2022 可改为 "Visual Studio 17 2022" 与对应路径）
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE="<VS_INSTALL_DIR>/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+# 编译 Debug / Release
+cmake --build build --config Debug --target VulkanWindows
+cmake --build build --config Release --target VulkanWindows
+```
+
+#### 方式二：Visual Studio 工程（`.slnx` / `.vcxproj`）
 
 1. 使用 Visual Studio 打开 `VulkanWindows.slnx`（或 `VulkanWindows.vcxproj`）。
 2. 将顶部配置切换为 **`Debug | x64`** 或 **`Release | x64`**（当前仅 `x64` 配置了 Vulkan 与第三方库路径）。
@@ -134,27 +152,24 @@ msbuild VulkanWindows.vcxproj /p:Configuration=Debug /p:Platform=x64 /m
 & "$env:VULKAN_SDK\Bin\glslc.exe" shaders/shader.frag/shader.frag -o shaders/frag.spv
 ```
 
-### 工程体检发现与未来模块化重构建议
+### 工程进展与未来模块化重构建议
 
-通过对当前源码（`VulkanApplication.cpp`，约 1,712 行 / 68 KB）的全面梳理，建议在后续版本中优先修复以下问题并推进模块化拆分：
+#### 1. 已完成的 Phase 1 工程修复与验证
+- **修复交换链重建同步对象泄漏**：拆分 `createRenderFinishedSemaphores()`，`recreateSwapChain()` 仅重建按交换链图像数量分配的 `renderFinishedSemaphores`，并在 `cleanupSwapChain()` 中安全释放与置空句柄。
+- **修复纹理加载边界与溢出隐患**：在 `createTextureImage()` 中提前执行 `if (!pixels)` 与 `texWidth <= 0 || texHeight <= 0` 校验，并将 `imageSize` 转为 64 位 `VkDeviceSize`。
+- **修正缓冲用途标志**：修复 `createVertexBuffer()` staging buffer 误传 `VK_BUFFER_USAGE_VERTEX_BUFFER_BIT`，移除 `createBuffer()` 对所有缓冲强制追加 `VK_BUFFER_USAGE_TRANSFER_SRC_BIT`。
+- **对齐物理设备特性检查**：在 `isDeviceSuitable()` 中补充 `supportedFeatures.sampleRateShading` 校验，与 `createLogicalDevice()` 启用项一致。
+- **解除头文件循环依赖与边界加固**：使 `vertex.h` / `UniformBufferObject.h` 自包含并统一 `GLM_FORCE_DEPTH_ZERO_TO_ONE` 守卫；在 `loadModel()` 中增加 `texcoord_index` 上下界校验；引入 `CMakeLists.txt` + `vcpkg.json`（Manifest Mode），并在本机 `Vulkan SDK 1.4.370.0` + `VS 2026` 下完成 `Debug | x64` 与 `Release | x64` 零告警编译验证。
 
-#### 1. 待修复的关键问题清单
-- **交换链重建同步对象泄漏**（`VulkanApplication.cpp`：`recreateSwapChain` / `cleanupSwapChain`）：窗口大小改变时 `recreateSwapChain()` 直接再次调用 `createSyncObjects()`，导致未先销毁的 `imageAvailableSemaphores` 与 `inFlightFences` 发生句柄泄漏；应仅重建按交换链图像数量分配的 `renderFinishedSemaphores`。
-- **纹理加载空指针校验顺序错误**（`VulkanApplication.cpp`：`createTextureImage`）：`if (!pixels)` 位于使用 `texWidth`/`texHeight` 计算 `imageSize` 和 `mipLevels` 之后，且 `texWidth * texHeight * 4` 存在 32 位整型溢出风险，应提前判空并强转为 `VkDeviceSize`。
-- **顶点暂存缓冲用途标志错误**（`VulkanApplication.cpp`：`createVertexBuffer` / `createBuffer`）：`createVertexBuffer` 误将 `VK_BUFFER_USAGE_VERTEX_BUFFER_BIT` 传给 staging buffer，而 `createBuffer` 强制为所有缓冲拼接 `VK_BUFFER_USAGE_TRANSFER_SRC_BIT` 掩盖了该问题。
-- **物理设备特性检查不完整**（`VulkanApplication.cpp`：`isDeviceSuitable` / `createLogicalDevice`）：启用了 `deviceFeatures.sampleRateShading = VK_TRUE`，但在 `isDeviceSuitable()` 中未校验硬件是否支持 `sampleRateShading`。
-- **头文件循环包含**（`vertex.h`、`UniformBufferObject.h`、`VulkanApplication.h`）：`vertex.h` 与 `UniformBufferObject.h` 反向 `#include "VulkanApplication.h"`，应改为直接包含 `<vulkan/vulkan.h>`、`<glm/glm.hpp>` 等最小依赖头。
-
-#### 2. 模块化重构与特性演进建议
-- **拆分单体 `VulkanApplication`** 为职责清晰的独立组件：
+#### 2. Phase 2 模块化重构与特性演进建议
+- **拆分单体 `VulkanApplication`**（约 1,720 行）为职责清晰的独立组件：
   - `VulkanContext`：Instance、Validation Messenger、Surface、Physical/Logical Device、Queue 管理
   - `SwapChainManager`：SwapChain、ImageViews、MSAA Color / Depth 附件、Framebuffers 与窗口重建
   - `BufferUtils` / `ImageUtils`：通用 Buffer/Image 分配、单次命令提交、布局转换与 Mipmap 生成
   - `PipelineBuilder`：ShaderModule、RenderPass、DescriptorSetLayout 与 Graphics/Compute Pipeline 构建
-  - `AssetLoader`：`tinyobjloader` 网格解析、`stb_image` 纹理加载与边界校验（支持无 UV 模型）
+  - `AssetLoader`：`tinyobjloader` 网格解析、`stb_image` 纹理加载与多材质支持
   - `Renderer`：帧同步、CommandBuffer 录制、UBO 更新与 `drawFrame` 调度
 - **补全 Compute Shader 管线**：完成 `7c3c3f3` 预留的 `computeQueue` 路径（如粒子系统或后处理计算着色器）。
-- **现代化构建系统**：新增 `CMakeLists.txt` 与 `vcpkg.json`（Manifest Mode），摆脱 Visual Studio 手工配置依赖。
 
 ---
 
@@ -223,7 +238,21 @@ vcpkg install glfw3 glm stb tinyobjloader --triplet x64-windows
 
 4. **3D Model Asset**: Place `viking_room.obj` (from the [Vulkan Tutorial Loading Models](https://vulkan-tutorial.com/Loading_models) chapter) at `models/viking_room.obj` (paired with the existing `textures/viking_room.png`).
 
-### Build & Run (Visual Studio / MSBuild)
+### Build & Run
+
+#### Option 1: CMake + vcpkg Manifest Mode (Recommended)
+
+Dependencies (`glfw3`, `glm`, `stb`, `tinyobjloader`) are installed automatically in isolated manifest mode via `vcpkg.json`, and shaders are compiled automatically via `Vulkan::glslc`:
+
+```powershell
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE="<VS_INSTALL_DIR>/VC/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+cmake --build build --config Debug --target VulkanWindows
+cmake --build build --config Release --target VulkanWindows
+```
+
+#### Option 2: Visual Studio Project (`.slnx` / `.vcxproj`)
 
 1. Open `VulkanWindows.slnx` (or `VulkanWindows.vcxproj`) in Visual Studio.
 2. Select **`Debug | x64`** or **`Release | x64`**.
@@ -249,18 +278,17 @@ Or invoke `glslc` directly:
 & "$env:VULKAN_SDK\Bin\glslc.exe" shaders/shader.frag/shader.frag -o shaders/frag.spv
 ```
 
-### Known Issues & Refactoring Roadmap
+### Progress & Refactoring Roadmap
 
-- **Known Code Issues Identified in Audit**:
-  - `recreateSwapChain()` calls full `createSyncObjects()`, leaking `imageAvailableSemaphores` and `inFlightFences` on every window resize.
-  - `createTextureImage()` checks `if (!pixels)` after computing `imageSize` and `mipLevels` from `texWidth`/`texHeight`.
-  - `createVertexBuffer()` passes `VK_BUFFER_USAGE_VERTEX_BUFFER_BIT` instead of `VK_BUFFER_USAGE_TRANSFER_SRC_BIT` for its staging buffer (masked by `createBuffer()` unconditionally OR-ing `TRANSFER_SRC_BIT`).
-  - `isDeviceSuitable()` does not verify `supportedFeatures.sampleRateShading` before `createLogicalDevice()` enables it.
-  - Circular header includes between `VulkanApplication.h`, `vertex.h`, and `UniformBufferObject.h`.
-- **Planned Refactoring**:
-  - Split the monolithic ~1,700-line `VulkanApplication.cpp` into `VulkanContext`, `SwapChainManager`, `BufferUtils`/`ImageUtils`, `PipelineBuilder`, `AssetLoader`, and `Renderer`.
+- **Completed in Phase 1 (Build-Verified on VS 2026 + Vulkan SDK 1.4.370)**:
+  - Fixed swapchain recreation sync leak by splitting `createRenderFinishedSemaphores()` and resetting destroyed swapchain handles in `cleanupSwapChain()`.
+  - Fixed `createTextureImage()` null-check ordering, added positive dimension bounds checks, and widened `imageSize` calculation to `VkDeviceSize`.
+  - Fixed `createVertexBuffer()` staging buffer usage flag and removed unconditional `VK_BUFFER_USAGE_TRANSFER_SRC_BIT` OR-ing in `createBuffer()`.
+  - Added `supportedFeatures.sampleRateShading` check in `isDeviceSuitable()` to match `createLogicalDevice()`.
+  - Broke circular includes in `vertex.h` / `UniformBufferObject.h`, guarded `GLM_FORCE_DEPTH_ZERO_TO_ONE`, bounded `texcoord_index` in `loadModel()`, and added `CMakeLists.txt` + `vcpkg.json` manifest support.
+- **Planned in Phase 2**:
+  - Split the monolithic ~1,720-line `VulkanApplication.cpp` into `VulkanContext`, `SwapChainManager`, `BufferUtils`/`ImageUtils`, `PipelineBuilder`, `AssetLoader`, and `Renderer`.
   - Complete the WIP Compute Shader pipeline using the already-queried `computeQueue`.
-  - Add `CMakeLists.txt` and `vcpkg.json` manifest support for portable builds.
 
 ---
 

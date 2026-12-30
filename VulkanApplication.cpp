@@ -1,4 +1,5 @@
 #include "VulkanApplication.h"
+#include <cmath>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -387,11 +388,6 @@ void VulkanApplication::createDescriptorSetLayout()
     uboLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     uboLayoutBinding.pImmutableSamplers = nullptr; // Optional
 
-    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = 1;
-    pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout;
-
     VkDescriptorSetLayoutBinding samplerLayoutBinding{};
     samplerLayoutBinding.binding = 1;
     samplerLayoutBinding.descriptorCount = 1;
@@ -587,16 +583,19 @@ void VulkanApplication::createDepthResources()
 
 void VulkanApplication::createTextureImage()
 {
-	int texWidth, texHeight, texChannels;
+    int texWidth = 0, texHeight = 0, texChannels = 0;
     stbi_uc* pixels = stbi_load(TEXTURE_PATH.c_str(),
         &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
-	VkDeviceSize imageSize = texWidth * texHeight * 4;
+    if (!pixels) {
+        throw std::runtime_error("failed to load texture image: " + TEXTURE_PATH);
+    }
+    if (texWidth <= 0 || texHeight <= 0) {
+        stbi_image_free(pixels);
+        throw std::runtime_error("invalid texture dimensions: " + TEXTURE_PATH);
+    }
 
-    mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
-
-    if(!pixels) {
-        throw std::runtime_error("failed to load texture image!");
-	}
+    VkDeviceSize imageSize = static_cast<VkDeviceSize>(texWidth) * static_cast<VkDeviceSize>(texHeight) * 4;
+    mipLevels = static_cast<uint32_t>(std::floor(std::log2((std::max)(texWidth, texHeight)))) + 1;
 
     VkBuffer stagingBuffer;
     VkDeviceMemory stagingBufferMemory;
@@ -681,10 +680,15 @@ void VulkanApplication::loadModel()
                 attrib.vertices[3 * index.vertex_index + 2]
             };
 
-            vertex.texCoord = {
-                attrib.texcoords[2 * index.texcoord_index + 0],
-                1.0f - attrib.texcoords[2 * index.texcoord_index + 1]
-            };
+            if (index.texcoord_index >= 0 &&
+                static_cast<size_t>(index.texcoord_index) * 2 + 1 < attrib.texcoords.size()) {
+                vertex.texCoord = {
+                    attrib.texcoords[2 * index.texcoord_index + 0],
+                    1.0f - attrib.texcoords[2 * index.texcoord_index + 1]
+                };
+            } else {
+                vertex.texCoord = { 0.0f, 0.0f };
+            }
 
             vertex.color = { 1.0f, 1.0f, 1.0f };
 
@@ -704,7 +708,7 @@ void VulkanApplication::createVertexBuffer()
 
 	VkBuffer stagingBuffer;             //临时缓冲区
 	VkDeviceMemory stagingBufferMemory; //临时缓冲区内存
-    createBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
+    createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
 
     void* data;
     vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
@@ -836,7 +840,7 @@ void VulkanApplication::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size = size;
-    bufferInfo.usage = usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bufferInfo.usage = usage;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     if (vkCreateBuffer(device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS) {
@@ -893,7 +897,6 @@ void VulkanApplication::createImage(uint32_t width, uint32_t height, uint32_t mi
     imageInfo.extent.width = width;
     imageInfo.extent.height = height;
     imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = 1;
     imageInfo.arrayLayers = 1;
     imageInfo.format = format;
     imageInfo.tiling = tiling;
@@ -939,7 +942,6 @@ VkImageView VulkanApplication::createImageView(VkImage image, VkFormat format,Vk
     viewInfo.format = format;
     viewInfo.subresourceRange.aspectMask = aspectFlags;
     viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = 1;
     viewInfo.subresourceRange.baseArrayLayer = 0;
     viewInfo.subresourceRange.layerCount = 1;
     viewInfo.subresourceRange.levelCount = mipLevels;
@@ -1099,7 +1101,6 @@ void VulkanApplication::createCommandBuffers()
 void VulkanApplication::createSyncObjects()
 {
     imageAvailableSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
-    renderFinishedSemaphores.resize(swapChainImages.size());
     inFlightFences.resize(MAX_FRAMES_IN_FLIGHT);
 
     VkSemaphoreCreateInfo semaphoreInfo{};
@@ -1116,7 +1117,16 @@ void VulkanApplication::createSyncObjects()
         }
     }
 
-	for (size_t i = 0; i < swapChainImages.size(); i++) {
+    createRenderFinishedSemaphores();
+}
+
+void VulkanApplication::createRenderFinishedSemaphores()
+{
+    renderFinishedSemaphores.assign(swapChainImages.size(), VK_NULL_HANDLE);
+    VkSemaphoreCreateInfo semaphoreInfo{};
+    semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+
+    for (size_t i = 0; i < swapChainImages.size(); i++) {
         if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]) != VK_SUCCESS) {
             throw std::runtime_error("failed to create render finished semaphore!");
         }
@@ -1126,26 +1136,36 @@ void VulkanApplication::createSyncObjects()
 void VulkanApplication::cleanupSwapChain()
 {
     vkDestroyImageView(device, colorImageView, nullptr);
+    colorImageView = VK_NULL_HANDLE;
     vkDestroyImage(device, colorImage, nullptr);
+    colorImage = VK_NULL_HANDLE;
     vkFreeMemory(device, colorImageMemory, nullptr);
+    colorImageMemory = VK_NULL_HANDLE;
 
     vkDestroyImageView(device, depthImageView, nullptr);
+    depthImageView = VK_NULL_HANDLE;
     vkDestroyImage(device, depthImage, nullptr);
+    depthImage = VK_NULL_HANDLE;
     vkFreeMemory(device, depthImageMemory, nullptr);
+    depthImageMemory = VK_NULL_HANDLE;
 
     for (auto framebuffer : swapChainFramebuffers) {
         vkDestroyFramebuffer(device, framebuffer, nullptr);
     }
+    swapChainFramebuffers.clear();
 
     for (auto imageView : swapChainImageViews) {
         vkDestroyImageView(device, imageView, nullptr);
     }
+    swapChainImageViews.clear();
 
 	for (auto semaphore : renderFinishedSemaphores) {
         vkDestroySemaphore(device, semaphore, nullptr);
     }
+    renderFinishedSemaphores.clear();
 
     vkDestroySwapchainKHR(device, swapChain, nullptr);
+    swapChain = VK_NULL_HANDLE;
 }
 
 void VulkanApplication::recreateSwapChain()
@@ -1166,7 +1186,7 @@ void VulkanApplication::recreateSwapChain()
     createColorResources();
     createDepthResources();
 	createFramebuffers();
-	createSyncObjects();
+	createRenderFinishedSemaphores();
 }
 
 void VulkanApplication::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex)
@@ -1363,7 +1383,6 @@ void VulkanApplication::transitionImageLayout(VkImage image, VkFormat format, Vk
     barrier.image = image;
     barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     barrier.subresourceRange.baseMipLevel = 0;
-    barrier.subresourceRange.levelCount = 1;
     barrier.subresourceRange.baseArrayLayer = 0;
     barrier.subresourceRange.layerCount = 1;
     barrier.subresourceRange.levelCount = mipLevels;
@@ -1482,7 +1501,8 @@ bool VulkanApplication::isDeviceSuitable(VkPhysicalDevice device)
     VkPhysicalDeviceFeatures supportedFeatures;
     vkGetPhysicalDeviceFeatures(device, &supportedFeatures);
 
-    return indices.isComplete() && extensionsSupported && swapChainAdequate && supportedFeatures.samplerAnisotropy;
+    return indices.isComplete() && extensionsSupported && swapChainAdequate &&
+        supportedFeatures.samplerAnisotropy && supportedFeatures.sampleRateShading;
 }
 
 bool VulkanApplication::checkDeviceExtensionSupport(VkPhysicalDevice device)
@@ -1672,7 +1692,7 @@ std::vector<char> VulkanApplication::readFile(const std::string& filename)
 	std::ifstream file(filename, std::ios::ate | std::ios::binary);
 
 	if (!file.is_open()) {
-        throw std::runtime_error("failed to open file!");
+        throw std::runtime_error("failed to open file: " + filename);
     }
 
     size_t fileSize = (size_t)file.tellg();

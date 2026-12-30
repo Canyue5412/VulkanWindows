@@ -1,0 +1,12 @@
+{
+  "name": "vulkan-windows",
+  "version-string": "0.1.0",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "description": "Windows C++17 Vulkan 3D renderer with OBJ model loading, GPU mipmaps, MSAA, and depth buffering",
+  "dependencies": [
+    "glfw3",
+    "glm",
+    "stb",
+    "tinyobjloader"
+  ]
+}
